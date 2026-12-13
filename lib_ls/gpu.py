@@ -22,8 +22,11 @@ MARGIN = 768 * MB          # headroom for the allocator, cuDNN workspaces, fragm
 
 
 def _memory_manager():
-    """Forge's model manager (newer and older layouts), or None elsewhere."""
-    for name in ("backend.memory_management", "ldm_patched.modules.model_management"):
+    """The host's model manager, or None elsewhere: Forge and Forge Neo
+    (backend), older reForge (ldm_patched), newer reForge, which vendors
+    ComfyUI (comfy). Forge's own layouts are tried first."""
+    for name in ("backend.memory_management", "ldm_patched.modules.model_management",
+                 "comfy.model_management"):
         try:
             return importlib.import_module(name)
         except Exception:
