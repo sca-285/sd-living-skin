@@ -4,6 +4,8 @@ Skin retouching for **Forge, reForge and Forge Classic (Neo)**. Living Skin dete
 
 ![Before / after](reference.jpg)
 
+<img src="docs/panel.webp" width="560" alt="The Living Skin panel with the Soft Beauty preset">
+
 ## Install
 
 Install the extension through your WebUI's extension manager or copy this folder into `extensions/`, then restart. The included installer checks for `facexlib` and installs it if it is missing. Detection models are downloaded on first use into `models/LivingSkin` (about 80 MB in total).
