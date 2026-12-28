@@ -32,6 +32,8 @@ CONTROLS = [
     C("even_tone", "Even skin", 0.3, info="Spots, blotches and uneven patches. Pores are kept."),
     C("even_colour", "Even colour", 0.2, info="Redness and colour patches towards the skin's own colour."),
     C("wrinkles", "Soften lines", 0.10, info="Creases and wrinkles, without flattening them away."),
+    C("warmth", "Skin warmth", 0.0, -1.0, 1.0, 0.05,
+      info="Skin colour only: + warmer and healthier, - cooler and paler. 0 = as it is."),
     # texture
     C("pores", "Pores", 1.0, 0.0, 2.0, 0.05, info="The skin's own fine texture: 1 = as it is, more = crisper."),
     C("add_texture", "Add texture", 0.0, info="Pores and fine relief on plastic-smooth generated skin."),
@@ -39,6 +41,7 @@ CONTROLS = [
     C("pigmentation", "Natural pigmentation", 0.0, info="Faint uneven melanin, redness and the odd freckle."),
     # finish
     C("glow", "Glow", 0.0, info="A soft sheen on the lit skin."),
+    C("shine", "Reduce shine", 0.0, info="Takes the oily hot spots (flash, sweat) down to a soft highlight."),
     C("eye_detail", "Brows & lashes", 0.15, info="Crisper, a touch deeper. Needs a face."),
 ]
 

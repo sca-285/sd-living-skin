@@ -161,6 +161,27 @@ def retouch(x, skin, delicate, features, s, seed=0, scale=None):
         pink = x.new_tensor([0.010, -0.010, -0.006]).view(1, 3, 1, 1)
         out = out + ordinary * a * (brown * (mel.clamp(min=0) + 1.6 * frk) + pink * red.clamp(min=0))
 
+    # -- shine: oily hot spots (flash, sweat) brought down towards the skin
+    # around them, kept as a soft highlight. Only spots well above the local
+    # skin and bright, so lit cheeks and the shape of the face stay.
+    if s["shine"] > 0:
+        y1 = luma(g1)
+        yb = luma(g3).clamp(min=0.02)
+        over = (y1 - yb - 0.04).clamp(min=0)
+        hot = (over / 0.10).clamp(0, 1) * ((y1 - 0.45) / 0.30).clamp(0, 1)
+        a = s["shine"] * hot * ordinary * inner
+        target = g3 * ((yb + 0.35 * (y1 - yb).clamp(min=0)) / yb)
+        out = out + a * (target + (out - g1) - out)
+
+    # -- warmth: the skin's colour warmer (healthy) or cooler (pale), at the
+    # same brightness. Delicate skin moves half as far.
+    if s["warmth"] != 0:
+        shift = x.new_tensor([1.0, 0.30, -0.95]).view(1, 3, 1, 1)
+        shift = shift - luma(shift)
+        y = luma(out).clamp(0, 1)
+        mid = 4.0 * y * (1.0 - y)                       # strongest in the midtones
+        out = out + s["warmth"] * 0.08 * (ordinary + 0.5 * d) * mid * shift
+
     # -- glow: a light sheen on the brightest skin, no haze.
     if s["glow"] > 0:
         y = luma(g2)

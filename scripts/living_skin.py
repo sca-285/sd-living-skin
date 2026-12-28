@@ -37,9 +37,9 @@ GUIDE = ("*Finds every visible skin, face and body, and retouches it the way a r
 
 SECTIONS = [
     ("Finding the skin", ["delicate", "tolerance", "show_mask"]),
-    ("Tone", ["even_tone", "even_colour", "wrinkles"]),
+    ("Tone", ["even_tone", "even_colour", "wrinkles", "warmth"]),
     ("Texture", ["pores", "add_texture", "texture_scale", "pigmentation"]),
-    ("Finish", ["glow", "eye_detail"]),
+    ("Finish", ["glow", "shine", "eye_detail"]),
 ]
 
 XYZ_ATTR = "_ls_xyz"
@@ -55,7 +55,9 @@ def _register_xyz():
         ("Pores", float, "pores", None),
         ("Add texture", float, "add_texture", None),
         ("Natural pigmentation", float, "pigmentation", None),
+        ("Skin warmth", float, "warmth", None),
         ("Glow", float, "glow", None),
+        ("Reduce shine", float, "shine", None),
         ("Brows & lashes", float, "eye_detail", None),
         ("Skin match", float, "tolerance", None),
     ])

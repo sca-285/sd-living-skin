@@ -15,9 +15,9 @@ Install the extension through your WebUI's extension manager or copy this folder
 | Control group | Purpose |
 |---|---|
 | **Skin detection** | Finds faces and separates people from the background, then looks for skin across the detected person. **Skin match** broadens or narrows the search; **Show skin mask** previews the detected regions. |
-| **Tone and blemishes** | **Even skin** reduces spots and blotches. **Even colour** reduces redness and uneven colour. **Soften lines** lifts pronounced creases without trying to erase them. |
+| **Tone and blemishes** | **Even skin** reduces spots and blotches. **Even colour** reduces redness and uneven colour. **Soften lines** lifts pronounced creases without trying to erase them. **Skin warmth** shifts the skin's colour warmer (healthier) or cooler (paler) at the same brightness. |
 | **Texture** | **Pores** controls the existing fine texture; **Add texture** and **Texture size** can restore fine relief to overly smooth generated skin. |
-| **Natural variation** | **Natural pigmentation** adds restrained tonal variation and freckles. **Glow** adds a subtle sheen to lit skin. **Brows & lashes** adds definition when a face is present. |
+| **Natural variation** | **Natural pigmentation** adds restrained tonal variation and freckles. **Glow** adds a subtle sheen to lit skin. **Reduce shine** takes oily hot spots from flash or sweat down to a soft highlight. **Brows & lashes** adds definition when a face is present. |
 
 The retouch separates changes by scale, similar in spirit to frequency separation. It aims to even colour and surface detail without flattening the underlying form. Skin detection is not infallible: skin-coloured clothing, difficult shadows or unusual lighting can affect the mask, so inspect the preview when the result matters.
 
@@ -33,6 +33,14 @@ The retouch separates changes by scale, similar in spirit to frequency separatio
 | **Mature Skin** | Light correction while retaining age and character. |
 | **Body Skin** | A whole-body starting point with modest texture and pigmentation. |
 | **Sun-Kissed** | Warm tonal variation, freckles and a light sheen. |
+| **Matte Studio** | Studio-clean skin with oily shine brought down to a soft highlight. |
+| **Flash Fix** | For on-camera flash: hot spots, redness and a pale cast eased. |
+| **Freckled** | A natural scatter of freckles and fine texture, tone mostly left alone. |
+| **Rugged Texture** | Crisp, weathered texture for character faces; lines kept, shine reduced. |
+| **Glass Skin** | Very even, luminous skin with pores eased but still present. |
+| **Dewy Glow** | Fresh, slightly warm skin with a dewy sheen on the lit planes. |
+| **Warm Healthy** | Warms grey or sallow skin to a healthier colour, lightly evened. |
+| **Cool Porcelain** | Pale, cool and very even, for fair high-key portraits. |
 
 Presets are starting points, not fixed filters. Select one from the carousel and adjust **Overall strength** or individual controls to suit the image. **Reset** returns to the defaults, which use Natural settings. Presets do not change the skin-detection options.
 
@@ -50,7 +58,7 @@ This order is a suggestion, not a requirement. You can use Living Skin on its ow
 ## Generation info and X/Y/Z plot
 
 - Settings that differ from the defaults are stored in PNG generation information and can be restored through the WebUI's **Send to / Paste** workflow.
-- The X/Y/Z plot axes are grouped under `[LS]`: Preset, Overall strength, Even skin, Even colour, Soften lines, Pores, Add texture, Natural pigmentation, Glow, Brows & lashes and Skin match. A plot cell that sets one of these values enables the retouch for that cell.
+- The X/Y/Z plot axes are grouped under `[LS]`: Preset, Overall strength, Even skin, Even colour, Soften lines, Skin warmth, Pores, Add texture, Natural pigmentation, Glow, Reduce shine, Brows & lashes and Skin match. A plot cell that sets one of these values enables the retouch for that cell.
 - Added texture and pigmentation follow the image seed, so they can be reproduced with the same seed and settings.
 
 ## VRAM

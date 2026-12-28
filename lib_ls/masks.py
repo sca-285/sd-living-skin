@@ -34,22 +34,48 @@ NOT_SKIN = (L_BROW, R_BROW, L_EYE, R_EYE, GLASSES, EARRING, MOUTH, NECKLACE, CLO
 LIPS = (U_LIP, L_LIP)
 
 
+class _LegacyLoad:
+    """facexlib's RetinaFace and BiSeNet weights are old (pre zip) torch
+    files, which torch 2.6+ refuses to open with its new default
+    weights_only=True, so face detection silently stopped on new hosts. While
+    facexlib builds its models (its own fixed downloads from the facexlib
+    GitHub releases) torch.load gets weights_only=False unless asked
+    otherwise."""
+
+    def __enter__(self):
+        self.orig = torch.load
+
+        def load(*args, **kwargs):
+            kwargs.setdefault("weights_only", False)
+            return self.orig(*args, **kwargs)
+
+        torch.load = load
+        return self
+
+    def __exit__(self, *exc):
+        torch.load = self.orig
+        return False
+
+
 def _load(name, device):
     key = (name, str(device))
     if key not in _models:
         for k in [k for k in _models if k[0] == name]:      # one copy per model
             del _models[k]
-        if name == "detect":
-            from facexlib.detection import init_detection_model
-            m = init_detection_model("retinaface_mobile0.25", device=device, model_rootpath=MODEL_DIR)
-        elif name == "parse":
-            from facexlib.parsing import init_parsing_model
-            m = init_parsing_model("bisenet", device=device, model_rootpath=MODEL_DIR)
-        else:
-            from facexlib.matting import init_matting_model
-            m = init_matting_model("modnet", device=device, model_rootpath=MODEL_DIR)
-        _models[key] = m
+        with _LegacyLoad():
+            _models[key] = _build(name, device)
     return _models[key]
+
+
+def _build(name, device):
+    if name == "detect":
+        from facexlib.detection import init_detection_model
+        return init_detection_model("retinaface_mobile0.25", device=device, model_rootpath=MODEL_DIR)
+    if name == "parse":
+        from facexlib.parsing import init_parsing_model
+        return init_parsing_model("bisenet", device=device, model_rootpath=MODEL_DIR)
+    from facexlib.matting import init_matting_model
+    return init_matting_model("modnet", device=device, model_rootpath=MODEL_DIR)
 
 
 def park():
