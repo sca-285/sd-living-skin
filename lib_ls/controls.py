@@ -26,6 +26,9 @@ CONTROLS = [
       info="Lips, nipples, intimate areas: retouched lightly, their colour kept."),
     C("tolerance", "Skin match", 1.0, 0.5, 2.0, 0.05,
       info="Higher finds more skin (and more skin-coloured cloth)."),
+    C("any_colour", "Any skin colour", False, kind="checkbox",
+      info="Aliens, fantasy, body paint, grey or monochrome skin: skin is found by body shape (a body-part "
+           "model, ~110 MB once) and the figure's own colour, not by human skin colours."),
     C("show_mask", "Show skin mask", False, kind="checkbox",
       info="Adds a picture of what was found: red skin, yellow delicate, blue brows and lashes."),
     # tone
@@ -44,6 +47,33 @@ CONTROLS = [
     C("shine", "Reduce shine", 0.0, info="Takes the oily hot spots (flash, sweat) down to a soft highlight."),
     C("eye_detail", "Brows & lashes", 0.15, info="Crisper, a touch deeper. Needs a face."),
 ]
+
+# Body regions: each region tunes the settings above for its own skin. At
+# the defaults every region gets exactly the settings above.
+REGIONS = [
+    ("face", "Face"),
+    ("neck", "Neck"),
+    ("arms", "Arms & hands"),
+    ("torso", "Torso"),
+    ("legs", "Legs"),
+    ("intimate", "Intimate"),
+]
+BODY_PARTS = ("arms", "torso", "legs")     # need the body-part model
+for _r, _label in REGIONS:
+    CONTROLS += [
+        C(f"{_r}_strength", "Strength", 1.0, 0.0, 1.5, 0.05,
+          info=f"{_label}: how much of the retouch this skin gets. 0 = left as it is."),
+        C(f"{_r}_smooth", "Smoothing", 1.0, 0.0, 2.0, 0.05,
+          info="Times Even skin, Even colour and Soften lines."),
+        C(f"{_r}_texture", "Extra texture", 0.0, 0.0, 1.0, 0.05,
+          info="Added to Add texture: against plastic-smooth skin here."),
+        C(f"{_r}_pores", "Pores shift", 0.0, -1.0, 1.0, 0.05,
+          info="Added to Pores: + crisper, - softer."),
+    ]
+CONTROLS.append(C("intimate_keep", "Keep own colour", 1.0,
+                  info="Intimate: 1 = nipples, lips and genitals keep their own colour; "
+                       "lower lets Even colour move them towards the skin around."))
+REGION_KEYS = ("strength", "smooth", "texture", "pores")
 
 BY_NAME = {c.name: c for c in CONTROLS}
 NAMES = [c.name for c in CONTROLS]

@@ -21,6 +21,18 @@ Install the extension through your WebUI's extension manager or copy this folder
 
 The retouch separates changes by scale, similar in spirit to frequency separation. It aims to even colour and surface detail without flattening the underlying form. Skin detection is not infallible: skin-coloured clothing, difficult shadows or unusual lighting can affect the mask, so inspect the preview when the result matters.
 
+## Body regions
+
+Open **Body regions** to treat each part of the body differently: **Face**, **Neck**, **Arms & hands**, **Torso**, **Legs** and **Intimate**. Each region has **Strength**, **Smoothing** (times Even skin, Even colour and Soften lines), **Extra texture** (added to Add texture, against the plastic look of generated skin) and **Pores shift**. At the defaults every region gets the same retouch, so nothing changes until you move a region slider.
+
+- Face and neck come from the face parser that is already used. Arms, legs and torso are told apart by a body-part model, [SegFormer B2 clothes parsing](https://huggingface.co/mattmdjaga/segformer_b2_clothes) (about 110 MB), downloaded from Hugging Face on first use, and only when arms or legs are set differently from the torso. Its weights are under the [NVIDIA SegFormer licence](https://github.com/NVlabs/SegFormer/blob/master/LICENSE) (non-commercial).
+- **Intimate** is the delicate skin below the face (nipples, genitals), found by colour, so it needs **Include delicate skin**. **Keep own colour** decides how much it keeps its own colour when Even colour works on the skin around it.
+- **Show skin mask** then also adds a region map: face red, neck orange, arms green, torso blue, legs purple, intimate yellow.
+
+## Any skin colour
+
+The default skin search learns the colour from the person's own face, so it works across human skin tones. Blue, green, grey or monochrome skin (aliens, fantasy, body paint, black-and-white pictures) breaks its human colour rules. Tick **Any skin colour** to find skin by body shape instead: the body-part model marks bare face, arms, legs and torso, and the figure's own colour fills in what it misses. Hair and clothes stay out whatever their colour. In this mode only the lips count as delicate skin.
+
 ## Presets
 
 | Preset | Starting point |
@@ -58,7 +70,7 @@ This order is a suggestion, not a requirement. You can use Living Skin on its ow
 ## Generation info and X/Y/Z plot
 
 - Settings that differ from the defaults are stored in PNG generation information and can be restored through the WebUI's **Send to / Paste** workflow.
-- The X/Y/Z plot axes are grouped under `[LS]`: Preset, Overall strength, Even skin, Even colour, Soften lines, Skin warmth, Pores, Add texture, Natural pigmentation, Glow, Reduce shine, Brows & lashes and Skin match. A plot cell that sets one of these values enables the retouch for that cell.
+- The X/Y/Z plot axes are grouped under `[LS]`: Preset, Overall strength, Even skin, Even colour, Soften lines, Skin warmth, Pores, Add texture, Natural pigmentation, Glow, Reduce shine, Brows & lashes, Skin match, and each region's Strength and Extra texture. A plot cell that sets one of these values enables the retouch for that cell.
 - Added texture and pigmentation follow the image seed, so they can be reproduced with the same seed and settings.
 
 ## VRAM

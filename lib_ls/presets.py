@@ -6,7 +6,7 @@ stays put. They are deliberately light: a retouch should not be noticed."""
 from .controls import DEFAULTS
 
 CUSTOM = "Custom"
-NOT_IN_PRESETS = {"delicate", "tolerance", "show_mask"}
+NOT_IN_PRESETS = {"delicate", "tolerance", "any_colour", "show_mask"}
 
 _P = {
     "Natural": dict(),

@@ -19,11 +19,12 @@ if EXTENSION_ROOT not in sys.path:
 from lib_ls import gpu, masks, xyz  # noqa: E402
 from lib_ls.carousel import carousel_html, parse_pick  # noqa: E402
 from lib_ls.controls import (  # noqa: E402
-    BY_NAME, INFOTEXT_KEY, NAMES, coerce, from_infotext, settings, to_infotext,
+    BODY_PARTS, BY_NAME, DEFAULTS, INFOTEXT_KEY, NAMES, REGION_KEYS, REGIONS, coerce, from_infotext, settings,
+    to_infotext,
 )
 from lib_ls.presets import CATEGORIES, DESCRIPTIONS, NOT_IN_PRESETS, PRESETS  # noqa: E402
 from lib_ls.reference import reference_html  # noqa: E402
-from lib_ls.retouch import retouch  # noqa: E402
+from lib_ls.retouch import regional, retouch  # noqa: E402
 
 try:
     from modules.paths import models_path
@@ -36,7 +37,7 @@ GUIDE = ("*Finds every visible skin, face and body, and retouches it the way a r
          "before Optical Realism.*")
 
 SECTIONS = [
-    ("Finding the skin", ["delicate", "tolerance", "show_mask"]),
+    ("Finding the skin", ["delicate", "tolerance", "any_colour", "show_mask"]),
     ("Tone", ["even_tone", "even_colour", "wrinkles", "warmth"]),
     ("Texture", ["pores", "add_texture", "texture_scale", "pigmentation"]),
     ("Finish", ["glow", "shine", "eye_detail"]),
@@ -60,6 +61,8 @@ def _register_xyz():
         ("Reduce shine", float, "shine", None),
         ("Brows & lashes", float, "eye_detail", None),
         ("Skin match", float, "tolerance", None),
+        *[(f"{label} strength", float, f"{r}_strength", None) for r, label in REGIONS],
+        *[(f"{label} extra texture", float, f"{r}_texture", None) for r, label in REGIONS],
     ])
 
 
@@ -75,6 +78,32 @@ def _image_seed(p, image):
     except Exception:
         pass
     return zlib.crc32(image.resize((32, 32)).tobytes())
+
+
+REGION_COLOURS = {"face": (235, 60, 60), "neck": (245, 160, 40), "arms": (70, 200, 90),
+                  "torso": (60, 120, 240), "legs": (180, 80, 220),
+                  "intimate": (250, 230, 60)}
+
+
+def _regions_used(s):
+    """(regions, body_parts): whether any region differs from the shared
+    settings, and whether arms or legs differ from the torso (only then is
+    the body-part model needed)."""
+    def differ(a, b):
+        return any(abs(s[f"{a}_{k}"] - (DEFAULTS[f"{a}_{k}"] if b is None else s[f"{b}_{k}"])) > 1e-9
+                   for k in REGION_KEYS)
+    regions = any(differ(r, None) for r, _ in REGIONS)
+    body = regions and any(differ(r, "torso") for r in BODY_PARTS if r != "torso")
+    return regions, body
+
+
+def _region_preview(image, maps):
+    """The picture dimmed, each body region in its own colour, on the skin."""
+    a = np.asarray(image.convert("RGB")).astype(np.float32)
+    over = sum(maps["regions"][r][..., None] * np.array(c, np.float32) for r, c in REGION_COLOURS.items())
+    k = maps["skin"][..., None] * 0.7
+    out = a * (1 - k) + over * k
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8))
 
 
 def _mask_preview(image, maps):
@@ -128,6 +157,24 @@ class Script(scripts.Script):
                 gr.Markdown(f"**{title}**", elem_classes=["ls-section"])
                 for n in names:
                     add(n)
+            with gr.Accordion("Body regions", open=False, elem_id=f"ls_regions_{tab}"):
+                gr.Markdown("*Each region tunes the settings above for its own skin: smoother face, more texture "
+                            "on the body against the plastic look, and so on. At the defaults every region gets "
+                            "the same retouch. Arms, legs and torso are told apart by a body-part model (about "
+                            "110 MB, downloaded once, only when they differ). Intimate is the delicate skin below the face "
+                            "(nipples, genitals), found by colour: needs Include delicate skin. Show skin mask adds "
+                            "a region map.*",
+                            elem_classes=["ls-guide"])
+                for r, label in REGIONS:
+                    gr.Markdown(f"**{label}**", elem_classes=["ls-section"])
+                    with gr.Row():
+                        add(f"{r}_strength")
+                        add(f"{r}_smooth")
+                    with gr.Row():
+                        add(f"{r}_texture")
+                        add(f"{r}_pores")
+                    if r == "intimate":
+                        add("intimate_keep")
 
         outputs = [comps[n] for n in NAMES]
 
@@ -174,13 +221,17 @@ class Script(scripts.Script):
             # GPU only if it has room (Forge is asked to unload first), else the CPU.
             device = gpu.pick(devices.device, gpu.image_need(image, 40) + 600 * gpu.MB, "Living Skin")
             with gpu.Timer("Living Skin", device):
-                maps = masks.skin_maps(image, device, tolerance=s["tolerance"], delicate=s["delicate"])
+                use_regions, body_parts = _regions_used(s)
+                maps = masks.skin_maps(image, device, tolerance=s["tolerance"], delicate=s["delicate"],
+                                       regions=use_regions, body_parts=body_parts,
+                                       skin_type="Any colour" if s["any_colour"] else "Human")
                 print(f"[Living Skin] {maps['faces']} face(s), skin {maps['skin'].mean():.0%} of the frame "
                       f"(colour from {maps['source']})")
                 x = torch.from_numpy(np.asarray(image).astype(np.float32) / 255.0).permute(2, 0, 1)[None].to(device)
                 t = lambda a: torch.from_numpy(a)[None, None].to(device)  # noqa: E731
+                run = regional(s, {r: t(v) for r, v in maps["regions"].items()}) if use_regions else s
                 with torch.no_grad():
-                    y = retouch(x, t(maps["skin"]), t(maps["delicate"]), t(maps["features"]), s,
+                    y = retouch(x, t(maps["skin"]), t(maps["delicate"]), t(maps["features"]), run,
                                 seed=_image_seed(p, image), scale=maps["scale"])
             out = Image.fromarray((y[0].permute(1, 2, 0).float().cpu().numpy() * 255.0).round()
                                   .clip(0, 255).astype(np.uint8))
@@ -194,6 +245,8 @@ class Script(scripts.Script):
         if s["show_mask"]:
             # A diagnostic rides next to the image; it never replaces it.
             p.extra_result_images.append(_mask_preview(image, maps))
+            if "regions" in maps:
+                p.extra_result_images.append(_region_preview(image, maps))
         p.extra_generation_params[INFOTEXT_KEY] = to_infotext(s)
 
     def postprocess(self, p, processed, *args):

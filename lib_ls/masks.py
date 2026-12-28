@@ -78,6 +78,39 @@ def _build(name, device):
     return init_matting_model("modnet", device=device, model_rootpath=MODEL_DIR)
 
 
+# The body-part model: SegFormer B2 trained on ATR human parsing (clothes,
+# face, arms, legs). Downloaded on first use from Hugging Face into
+# models/LivingSkin, only when a region below the neck is set.
+BODY_MODEL = "mattmdjaga/segformer_b2_clothes"
+# Its "Face" (11) also covers bare torso skin, so faces come from BiSeNet only.
+BP_SKIN, BP_LEGS, BP_ARMS = (11, 12, 13, 14, 15), (12, 13), (14, 15)
+BP_NOT_SKIN = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 17)      # hat, hair, glasses, clothes, shoes, bag, scarf
+
+
+def _build_body(device):
+    from transformers import SegformerForSemanticSegmentation
+    m = SegformerForSemanticSegmentation.from_pretrained(BODY_MODEL, cache_dir=MODEL_DIR)
+    return m.to(device).eval()
+
+
+@torch.no_grad()
+def _body_parts(rgb, device):
+    """ATR label map (h, w) of the people in the picture."""
+    key = ("body", str(device))
+    if key not in _models:
+        for k in [k for k in _models if k[0] == "body"]:
+            del _models[k]
+        _models[key] = _build_body(device)
+    h, w = rgb.shape[:2]
+    x = torch.from_numpy(rgb).permute(2, 0, 1)[None].float().to(device)
+    x = F.interpolate(x, size=(512, 512), mode="bilinear", align_corners=False)
+    mean = x.new_tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+    std = x.new_tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+    logits = _models[key](pixel_values=(x - mean) / std).logits
+    logits = F.interpolate(logits.float(), size=(h, w), mode="bilinear", align_corners=False)
+    return logits.argmax(1)[0].cpu().numpy()
+
+
 def park():
     """Free the models between jobs (they are small; reloading is quick)."""
     _models.clear()
@@ -202,11 +235,23 @@ def _matte(rgb, device):
 
 # ------------------------------------------------------------------ the map
 
-def skin_maps(image, device="cpu", tolerance=1.0, delicate=True):
+SKIN_TYPES = ["Human", "Any colour"]
+
+
+def skin_maps(image, device="cpu", tolerance=1.0, delicate=True, regions=False, body_parts=False,
+              skin_type="Human"):
     """image: PIL RGB. Returns dict of full-size float32 maps (H, W):
     skin (all skin, 0..1), delicate (the delicate share of it), features
     (brows, eyes and lashes, for the eye detail), plus 'faces' (count) and
-    'source' (what seeded the colour model)."""
+    'source' (what seeded the colour model). With regions: 'regions', soft
+    weights per body region (face, neck, arms, torso, legs, intimate) that
+    add up to 1 (intimate is the delicate skin below the face);
+    arms and legs only with body_parts (else they count as torso).
+
+    skin_type "Any colour" (aliens, fantasy, body paint): skin is found by
+    the body-part model's shape (face, arms, legs, bare torso) and this
+    figure's own colour, with no human skin-colour rules; delicate skin is
+    then only the lips."""
     W, H = image.size
     s = min(1.0, 1024 / max(W, H))
     w, h = max(1, int(W * s)), max(1, int(H * s))
@@ -226,6 +271,8 @@ def skin_maps(image, device="cpu", tolerance=1.0, delicate=True):
     excluded = np.zeros((h, w), np.float32)
     lips = np.zeros((h, w), np.float32)
     feats = np.zeros((h, w), np.float32)
+    face_r = np.zeros((h, w), np.float32)
+    neck_r = np.zeros((h, w), np.float32)
     faces = []
     try:
         faces = _faces(rgb8, device)
@@ -236,6 +283,8 @@ def skin_maps(image, device="cpu", tolerance=1.0, delicate=True):
         face_skin |= np.isin(lab_map, FACE_SKIN)
         excluded = np.maximum(excluded, np.isin(lab_map, NOT_SKIN).astype(np.float32))
         lips = np.maximum(lips, np.isin(lab_map, LIPS).astype(np.float32))
+        face_r = np.maximum(face_r, np.isin(lab_map, FACE_SKIN[:-1] + LIPS + (MOUTH,)).astype(np.float32))
+        neck_r = np.maximum(neck_r, (lab_map == NECK).astype(np.float32))
         eyes = np.isin(lab_map, BROWS_EYES).astype(np.float32)
         # Lashes sit just outside the parsed eye: grow it by ~4% of the face.
         r = max(1, int(0.04 * (box[2] - box[0])))
@@ -245,11 +294,22 @@ def skin_maps(image, device="cpu", tolerance=1.0, delicate=True):
     f, L = _features(lab)
     seed = face_skin & (excluded < 0.5)
     source = "face"
-    if seed.sum() < 300:
+    bp = None
+    if skin_type == "Any colour" or (regions and body_parts):
+        try:
+            bp = _body_parts(rgb, device)
+        except Exception as exc:      # noqa: BLE001
+            print(f"[Living Skin] Body-part model unavailable ({exc}).")
+    any_colour = skin_type == "Any colour" and bp is not None
+    if any_colour:
+        skin, dmap, source = _any_colour(f, L, bp, seed, person, excluded, lips, tolerance)
+    elif seed.sum() < 300:
         prior = _prior(rgb) * person
         seed = prior > 0.6
         source = "colour prior"
-    if seed.sum() < 300:
+    if any_colour:
+        pass
+    elif seed.sum() < 300:
         skin = _prior(rgb) * person
         dmap = np.zeros_like(skin)
     else:
@@ -287,6 +347,14 @@ def skin_maps(image, device="cpu", tolerance=1.0, delicate=True):
         skin[face_skin & (excluded < 0.5)] = 1.0
         dmap = p_del
     skin = skin * np.clip(person * 1.3, 0, 1) * (1 - excluded)
+    if bp is not None:
+        # Hair and clothes the body-part model sees stay out, whatever their colour.
+        cloth = np.isin(bp, BP_NOT_SKIN).astype(np.float32)
+        r_c = max(1, int(0.003 * max(w, h)))
+        skin = skin * (1 - np.clip(_box(cloth, r_c), 0, 1))
+        dmap = dmap * (1 - np.clip(_box(cloth, r_c), 0, 1))
+    if any_colour:
+        skin = np.maximum(skin, lips)
 
     # Snap the soft map to the picture's edges, then back to full size.
     luma = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
@@ -302,4 +370,57 @@ def skin_maps(image, device="cpu", tolerance=1.0, delicate=True):
     widths = sorted((b[2] - b[0]) / s for b in faces)
     out["scale"] = float(widths[len(widths) // 2]) if widths else 0.25 * min(W, H)
     out["boxes"] = [tuple(v / s for v in b) for b in faces]
+    if regions:
+        out["regions"] = {k: _resize(v, H, W).astype(np.float32) for k, v in
+                          _region_weights(rgb, face_r, neck_r, dmap, bp if body_parts else None).items()}
     return out
+
+
+def _any_colour(f, L, bp, seed, person, excluded, lips, tolerance):
+    """Skin of any colour: the body-part model says where bare body is, and
+    this figure's own colour (learnt from its face, else from that body)
+    widens it a little. No human colour prior, no 'skin has colour' rule."""
+    body = np.isin(bp, BP_SKIN).astype(np.float32) * (person > 0.3) * (1 - excluded)
+    source = "face (any colour)"
+    if seed.sum() < 300:
+        seed = body > 0.5
+        source = "body shape (any colour)"
+    if seed.sum() < 300:
+        return body, lips.copy(), "body shape (any colour)"
+    p = _Gauss(f[seed])(f, 2.0 * tolerance)
+    Lm, Ls = float(L[seed].mean()), float(L[seed].std()) + 4.0
+    p *= np.clip(1.0 - (np.abs(L - Lm) - 2.0 * Ls) / (15.0 * tolerance), 0, 1)
+    # The colour model may only grow the body a little (a missed hand, a
+    # shoulder), not reach into same-coloured scenery.
+    h, w = body.shape
+    r = max(2, int(0.02 * max(w, h)))
+    near = np.clip(_box(_dilate(body, r), r), 0, 1)
+    skin = np.maximum(body, p * near)
+    skin[seed] = 1.0
+    return skin, lips.copy(), source
+
+
+def _region_weights(rgb, face_r, neck_r, dmap, bp):
+    """Soft weights per region, adding up to 1 everywhere. Torso takes what
+    no other region claims, so skin the models miss still gets a setting."""
+    h, w = rgb.shape[:2]
+    arms = np.zeros((h, w), np.float32)
+    legs = np.zeros((h, w), np.float32)
+    if bp is not None:
+        arms = np.isin(bp, BP_ARMS).astype(np.float32)
+        legs = np.isin(bp, BP_LEGS).astype(np.float32)
+    r = max(1, int(0.006 * max(w, h)))      # soft seams between regions
+    parts = {"face": face_r, "neck": neck_r * (1 - face_r), "arms": arms, "legs": legs}
+    parts = {k: np.clip(_box(v, r), 0, 1) for k, v in parts.items()}
+    # BiSeNet's neck stops at the edge of its face crop: fade it out.
+    parts["neck"] = np.minimum(parts["neck"], np.clip(_box(neck_r, 4 * r), 0, 1) * 1.5)
+    total = sum(parts.values())
+    scale = np.where(total > 1, 1 / np.maximum(total, 1e-6), 1.0)
+    parts = {k: v * scale for k, v in parts.items()}
+    parts["torso"] = np.clip(1 - sum(parts.values()), 0, 1)
+    # Delicate skin outside the face (nipples, genitals) is its own region;
+    # the lips stay with the face.
+    intimate = np.clip(dmap, 0, 1) * (1 - np.clip(face_r * 1.5, 0, 1))
+    parts = {k: v * (1 - intimate) for k, v in parts.items()}
+    parts["intimate"] = intimate
+    return parts

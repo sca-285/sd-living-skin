@@ -69,9 +69,39 @@ def _band_noise(h, w, lo, hi, seed, device, dtype):
     return b / (b.std() + 1e-6)
 
 
+def _any(v):
+    """True if a setting (a number, or a per-pixel map) is above 0 anywhere."""
+    return bool((v > 0).any()) if torch.is_tensor(v) else v > 0
+
+
+def regional(s, weights, keys=("strength", "smooth", "texture", "pores")):
+    """Settings with per-pixel maps where the body regions differ.
+
+    weights: {region: (1, 1, H, W) tensor}, adding up to 1. Each region's
+    <region>_strength / _smooth / _texture / _pores tune the shared settings;
+    a setting all regions agree on stays a plain number."""
+    out = dict(s)
+
+    def mix(fn):
+        vals = {r: fn(r) for r in weights}
+        first = next(iter(vals.values()))
+        if all(abs(v - first) < 1e-9 for v in vals.values()):
+            return first
+        return sum(w * vals[r] for r, w in weights.items())
+
+    out["strength"] = mix(lambda r: s["strength"] * s[f"{r}_strength"])
+    for k in ("even_tone", "even_colour", "wrinkles"):
+        out[k] = mix(lambda r, k=k: min(1.0, s[k] * s[f"{r}_smooth"]))
+    out["add_texture"] = mix(lambda r: min(1.0, s["add_texture"] + s[f"{r}_texture"]))
+    out["pores"] = mix(lambda r: max(0.0, min(2.0, s["pores"] + s[f"{r}_pores"])))
+    return out
+
+
 def retouch(x, skin, delicate, features, s, seed=0, scale=None):
-    """x (1, 3, H, W); skin, delicate, features (1, 1, H, W) 0..1; s settings;
-    scale: face width in px (None: a quarter of the frame)."""
+    """x (1, 3, H, W); skin, delicate, features (1, 1, H, W) 0..1; s settings
+    (strength, even_tone, even_colour, wrinkles, add_texture and pores may be
+    (1, 1, H, W) maps, see regional); scale: face width in px (None: a quarter
+    of the frame)."""
     _, _, h, w = x.shape
     short = min(h, w)
     ref = scale or 0.25 * short
@@ -121,10 +151,11 @@ def retouch(x, skin, delicate, features, s, seed=0, scale=None):
 
     # -- tone band: blotchy colour (redness, patches) towards the skin's own.
     # Colour only: the light and shade here is the shape of the face.
-    # Delicate skin keeps its colour.
+    # Delicate skin keeps its colour (unless Keep own colour is lowered).
     t_y = luma(tone)
     t_c = tone - t_y
-    t_c = t_c * (1 - s["even_colour"] * (ordinary * inner).clamp(0, 1))
+    move = ordinary + (1.0 - s.get("intimate_keep", 1.0)) * d
+    t_c = t_c * (1 - s["even_colour"] * (move * inner).clamp(0, 1))
     tone = t_y + t_c
 
     # -- texture band: keep, crisp or soften the real pores.
@@ -135,7 +166,7 @@ def retouch(x, skin, delicate, features, s, seed=0, scale=None):
 
     # -- added texture: pores as a soft bump map, lit from the top left, so
     # plastic-smooth generated skin gets a surface again.
-    if s["add_texture"] > 0:
+    if _any(s["add_texture"]):
         pore = max(0.5, 0.004 * ref * k)               # pore radius, px
         hgt = _band_noise(h, w, 0.5 * pore, 1.5 * pore, seed, x.device, x.dtype)
         pits = F.relu(-hgt - 1.0)                       # sparse, round pits
@@ -197,4 +228,4 @@ def retouch(x, skin, delicate, features, s, seed=0, scale=None):
         out = out + s["eye_detail"] * 0.35 * f * lc
 
     out = out.clamp(0, 1)
-    return torch.lerp(x, out, s["strength"])
+    return (x + (out - x) * s["strength"]).clamp(0, 1)
