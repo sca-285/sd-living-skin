@@ -67,6 +67,20 @@ For a multi-stage image-finishing workflow, Living Skin fits after basic correct
 
 This order is a suggestion, not a requirement. You can use Living Skin on its own.
 
+## Extras tab
+
+The same panel, presets and sliders are also in **Extras**, for pictures that are
+already made: a single image, a batch or a folder. Tick any combination of this
+extension and Auto Color Corrector, Optical Realism and Digital Mastering there;
+whatever the click order, they run after the upscalers and face restorers as Auto
+Color Corrector, Living Skin, Optical Realism, Digital Mastering. The two panels are
+separate: ticking one in Extras changes nothing in txt2img. The settings used are
+written to the picture's `postprocessing` PNG info. A picture that already carries
+Living Skin in its PNG info gets a warning, since Extras would apply it a second
+time.
+
+**Settings > Postprocessing** can change the order or hide the panel from Extras.
+
 ## Generation info and X/Y/Z plot
 
 - Settings that differ from the defaults are stored in PNG generation information and can be restored through the WebUI's **Send to / Paste** workflow.
